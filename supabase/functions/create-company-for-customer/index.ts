@@ -83,7 +83,20 @@ const SHOPIFY_ADMIN_TOKEN = Deno.env.get("SHOPIFY_ADMIN_TOKEN");
 const SHOPIFY_API_VERSION = Deno.env.get("SHOPIFY_API_VERSION") ?? "2025-10";
 const WEBHOOK_SECRET = Deno.env.get("CREATE_COMPANY_WEBHOOK_SECRET");
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+// Clave de servicio de Supabase. Prefiere la secreta nueva (sb_secret_…, en
+// SUPABASE_SECRET_KEYS, JSON por nombre) y cae a la service_role legacy
+// mientras siga activa. Ver docs/desarrollo/14-secrets.md.
+function readServiceKey(): string | undefined {
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    const key = keys.default ?? Object.values(keys)[0];
+    if (typeof key === "string" && key) return key;
+  } catch {
+    // JSON inválido → legacy.
+  }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+}
+const SERVICE_ROLE_KEY = readServiceKey();
 
 if (!SHOPIFY_STORE_DOMAIN || !SHOPIFY_ADMIN_TOKEN) {
   throw new Error("Missing SHOPIFY_STORE_DOMAIN or SHOPIFY_ADMIN_TOKEN env vars");
@@ -92,7 +105,7 @@ if (!WEBHOOK_SECRET) {
   throw new Error("Missing CREATE_COMPANY_WEBHOOK_SECRET env var");
 }
 if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
-  throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY env vars");
+  throw new Error("Missing SUPABASE_URL or SUPABASE_SECRET_KEYS/SUPABASE_SERVICE_ROLE_KEY env vars");
 }
 
 const endpoint = `https://${SHOPIFY_STORE_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`;
@@ -159,9 +172,13 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 type DomainRow = { company_id: string; company_location_id: string };
 
-const sbHeaders = {
+// Las claves nuevas no son JWT: solo van en `apikey`. La legacy (eyJ…) va
+// también como Bearer.
+const sbHeaders: Record<string, string> = {
   apikey: SERVICE_ROLE_KEY!,
-  Authorization: `Bearer ${SERVICE_ROLE_KEY!}`,
+  ...(SERVICE_ROLE_KEY!.startsWith("eyJ")
+    ? { Authorization: `Bearer ${SERVICE_ROLE_KEY!}` }
+    : {}),
 };
 
 async function lookupDomain(domain: string): Promise<DomainRow | null> {

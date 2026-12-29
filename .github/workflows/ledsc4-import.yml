@@ -193,8 +193,11 @@ jobs:
 
             const res = await fetch(`${baseUrl}/${path}`, {
               headers: {
-                Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
                 apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+                // Clave nueva (sb_secret_…): solo `apikey`. Legacy (JWT): también Bearer.
+                ...(process.env.SUPABASE_SERVICE_ROLE_KEY?.startsWith('eyJ')
+                  ? { Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` }
+                  : {}),
               },
             });
             if (!res.ok) {
@@ -334,8 +337,11 @@ jobs:
             const res = await fetch(`${baseUrl}/${dest}`, {
               method: 'POST',
               headers: {
-                Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
                 apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+                // Clave nueva (sb_secret_…): solo `apikey`. Legacy (JWT): también Bearer.
+                ...(process.env.SUPABASE_SERVICE_ROLE_KEY?.startsWith('eyJ')
+                  ? { Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` }
+                  : {}),
                 'Content-Type': contentType,
                 'x-upsert': 'true',
               },

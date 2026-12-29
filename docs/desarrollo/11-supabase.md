@@ -152,7 +152,7 @@ private.invoke_edge_function(
 El parámetro `with_auth` se añadió al final de la firma para no romper los callers existentes:
 
 - **`with_auth = false`** (default) — solo header `Content-Type`. Sirve para funciones con `verify_jwt = false`. Lo usa el cron de `promote-whitelist-matches`.
-- **`with_auth = true`** — además lee `supabase_anon_key` de `private.config` e inyecta `Authorization: Bearer <anon_key>`. Necesario para invocar funciones con `verify_jwt = true`. Lo usan los 5 crons de `sftp-sync`.
+- **`with_auth = true`** — además lee `supabase_anon_key` de `private.config` y la envía en `apikey` si es la clave publicable nueva, o como `Authorization: Bearer` si es la anon legacy (JWT). Necesario para invocar funciones con `verify_jwt = true`. Lo usan los 5 crons de `sftp-sync`.
 
 Si `with_auth = true` pero `supabase_anon_key` falta, está vacío, o sigue siendo el placeholder `REPLACE_ME_AFTER_MERGE`, la función lanza excepción. Esto hace que un UPDATE manual olvidado tras la migración sea ruidoso (aparece en `cron.job_run_details`) en lugar de un fallo silencioso.
 
