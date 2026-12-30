@@ -83,6 +83,20 @@ type FileRecord = {
   sftp_mtime: number;
 };
 
+// Clave de servicio de Supabase. Prefiere la secreta nueva (sb_secret_…, en
+// SUPABASE_SECRET_KEYS, JSON por nombre) y cae a la service_role legacy
+// mientras siga activa. Ver docs/desarrollo/14-secrets.md.
+function readServiceKey(): string | undefined {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const key = keys.default ?? Object.values(keys)[0];
+    if (typeof key === 'string' && key) return key;
+  } catch {
+    // JSON inválido → legacy.
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body, null, 2), {
     status,
@@ -219,13 +233,13 @@ Deno.serve(async (req: Request) => {
   // by db-schemas). DB writes to private.import_runs go via direct postgres
   // connection below.
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-  const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const SERVICE_ROLE = readServiceKey();
   const DB_URL = Deno.env.get('SUPABASE_DB_URL');
   if (!SUPABASE_URL || !SERVICE_ROLE || !DB_URL) {
     result.error_stage = 'secret_load';
     const missingEnv: string[] = [];
     if (!SUPABASE_URL) missingEnv.push('SUPABASE_URL');
-    if (!SERVICE_ROLE) missingEnv.push('SUPABASE_SERVICE_ROLE_KEY');
+    if (!SERVICE_ROLE) missingEnv.push('SUPABASE_SECRET_KEYS/SUPABASE_SERVICE_ROLE_KEY');
     if (!DB_URL) missingEnv.push('SUPABASE_DB_URL');
     result.error_message = `Missing auto-injected env vars: ${missingEnv.join(', ')}`;
     result.elapsed_ms = Date.now() - t0;

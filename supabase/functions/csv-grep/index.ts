@@ -36,6 +36,20 @@ const STORAGE_BUCKET = 'ledsc4-imports';
 const MAX_LINES_HARD = 500;
 const MAX_LINES_DEFAULT = 50;
 
+// Clave de servicio de Supabase. Prefiere la secreta nueva (sb_secret_…, en
+// SUPABASE_SECRET_KEYS, JSON por nombre) y cae a la service_role legacy
+// mientras siga activa. Ver docs/desarrollo/14-secrets.md.
+function readServiceKey(): string | undefined {
+  try {
+    const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}');
+    const key = keys.default ?? Object.values(keys)[0];
+    if (typeof key === 'string' && key) return key;
+  } catch {
+    // JSON inválido → legacy.
+  }
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body, null, 2), {
     status,
@@ -75,7 +89,7 @@ Deno.serve(async (req: Request) => {
   if (maxLines > MAX_LINES_HARD) maxLines = MAX_LINES_HARD;
 
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-  const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  const SERVICE_ROLE = readServiceKey();
   if (!SUPABASE_URL || !SERVICE_ROLE) {
     return jsonResponse({ error: 'service role env not available' }, 500);
   }

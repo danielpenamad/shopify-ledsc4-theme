@@ -86,6 +86,7 @@ No se setean manualmente — el Edge Runtime los provee en cada invocación.
 | `SUPABASE_URL` * | URL del proyecto | No tocar |
 | `SUPABASE_ANON_KEY` * | Anon key (JWT) | No tocar. Publicable por diseño — no es secreto en sentido estricto |
 | `SUPABASE_SERVICE_ROLE_KEY` * | Service role key (JWT). Bypassa RLS y los gates de schema de PostgREST | **Nunca exponer al storefront ni al cliente** |
+| `SUPABASE_SECRET_KEYS` * | Claves secretas nuevas (`sb_secret_…`), JSON indexado por nombre | Las 5 funciones que usan clave de servicio la prefieren y caen a la service role legacy si no existe |
 | `SUPABASE_DB_URL` * | Connection string Postgres (pooler) | No tocar. En el Edge Runtime el driver `postgres` funciona; desde Node CLI hace falta `pg` (ver §4 y 12-github-repo §5) |
 
 ### Cómo gestionarlos
@@ -99,7 +100,7 @@ Añadir/editar: Dashboard → Settings → Edge Functions → Secrets → Add ne
 | Key | Propósito | Notas |
 | --- | --- | --- |
 | `supabase_url` | URL base del proyecto, para que `invoke_edge_function` construya las URLs de las edge functions | Sembrada en la migración inicial de cron. Al migrar al proyecto del cliente, `UPDATE` con la URL nueva |
-| `supabase_anon_key` | Anon key (JWT), inyectada como `Authorization: Bearer` cuando un cron invoca una función con `verify_jwt = true` | Sembrada como placeholder `REPLACE_ME_AFTER_MERGE`. **UPDATE manual obligatorio tras aplicar la migración.** No es secreto — la anon key es pública |
+| `supabase_anon_key` | Clave publicable (`sb_publishable_…`, enviada en `apikey`) o anon legacy (JWT, enviada como `Authorization: Bearer`) para los crons que invocan funciones con `verify_jwt = true` | Sembrada como placeholder `REPLACE_ME_AFTER_MERGE`. **UPDATE manual obligatorio tras aplicar la migración.** No es secreto — la anon key es pública |
 
 Se incluye aquí porque es fácil confundirla con un almacén de secrets. No lo es: lo que va en `private.config` es config legible, no credenciales.
 
@@ -125,7 +126,7 @@ Hay además tres env vars opcionales que **no son secrets** — overrides puntua
 | Nombre | Propósito | Origen del valor |
 | --- | --- | --- |
 | `SUPABASE_URL` | Endpoint de Storage para descargar inputs y subir reports | Mismo valor que el `SUPABASE_URL` auto-inyectado en Edge Functions |
-| `SUPABASE_SERVICE_ROLE_KEY` | Authorization Bearer para Storage (bucket privado) | Mismo valor que el auto-inyectado en Edge Functions. **Nunca exponer al storefront** |
+| `SUPABASE_SERVICE_ROLE_KEY` | Clave de servicio para Storage (bucket privado) | Admite la clave secreta nueva (`sb_secret_…`) o la service role legacy; el nombre del secret no cambia. **Nunca exponer al storefront** |
 | `SUPABASE_DB_URL` | Connection string Postgres (Session pooler) para leer la row, marcar `processing`, upsert de `sku_state`, cerrar el run | Tab **Session pooler** del Dashboard, no Direct. Driver `pg` (no `postgres`, por el bug SCRAM contra el pooler) |
 | `SHOPIFY_SHOP` | Dominio del shop. El workflow lo mapea a `SHOPIFY_STORE_DOMAIN` | Copia del `SHOPIFY_STORE_DOMAIN` de Supabase |
 | `SHOPIFY_ADMIN_TOKEN` | Custom App token para la Admin API desde el writer | Copia del `SHOPIFY_ADMIN_TOKEN` de Supabase |
@@ -157,6 +158,18 @@ Al regenerar el PAT en GitHub, el anterior queda invalidado al instante. Para qu
 5. Verificar invocando `sftp-sync` con body `{}` y confirmando `dispatch_status: "ok"` en la respuesta.
 
 Síntoma de PAT desincronizado: `sftp-sync` responde `dispatch_status: "failed"` con `HTTP 401: Bad credentials`. El run queda en `downloaded` pero el workflow no arranca — el fallback es disparar `ledsc4-import.yml` manualmente con `gh workflow run` y el `run_id`.
+
+### Retirada de las claves legacy de Supabase (`anon` / `service_role`)
+
+Las dos legacy se desactivan juntas y no se regeneran sueltas. El código acepta legacy y nuevas a la vez, así que el orden es:
+
+1. Crear las claves nuevas en Settings → API Keys (conviven con las legacy).
+2. Desplegar `create-company-for-customer`, `promote-whitelist-matches`, `sftp-sync`, `prune-import-runs` y `csv-grep` (las tres últimas con `verify_jwt = true`) y aplicar la migración `20261229180000`.
+3. `UPDATE private.config` con la clave publicable en `supabase_anon_key`.
+4. Pegar la clave secreta en el secret `SUPABASE_SERVICE_ROLE_KEY` de GitHub Actions.
+5. Probar: `csv-grep`, un `stock_only` completo y una pasada de `promote-whitelist-matches`.
+6. Desactivar las legacy en Settings → API Keys (reversible).
+7. Revocar el JWT secret legacy: sin este paso, un JWT `service_role` filtrado sigue teniendo firma válida.
 
 ### Cadencia recomendada
 
